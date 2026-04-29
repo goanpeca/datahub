@@ -279,6 +279,20 @@ class KafkaEventSource(EventSource):
         # Then close consumer
         if self.consumer:
             self.running = False
+            # In async-commit mode (the default), acked offsets are only stored
+            # locally via store_offsets and committed asynchronously every
+            # auto.commit.interval.ms. consumer.close() does not reliably flush
+            # those staged offsets in librdkafka, so without an explicit final
+            # commit, up to auto.commit.interval.ms worth of acked events are
+            # re-processed on next worker boot. For non-idempotent actions this
+            # means duplicates on every k8s rolling restart.
+            if self.source_config.async_commit_enabled:
+                try:
+                    self.consumer.commit(asynchronous=False)
+                except KafkaException as e:
+                    logger.warning(
+                        f"Failed to flush staged offsets during shutdown: {e}"
+                    )
             self.consumer.close()
 
     def _commit_offsets(self, event: EventEnvelope) -> None:
