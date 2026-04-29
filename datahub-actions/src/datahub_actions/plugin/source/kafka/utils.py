@@ -19,8 +19,13 @@ def with_retry(
 
             curr_attempt = curr_attempt + 1
             if curr_attempt >= max_attempts:
+                # Re-raise the last exception so callers can distinguish
+                # "operation returned None" from "operation failed permanently".
+                # The single caller in kafka_event_source uses with_retry to
+                # commit offsets; silent failures hid broken brokers from the
+                # pipeline's failed_ack_count counter.
                 logger.warning("kafka event source: exhausted all attempts.")
-                return
+                raise
 
             backoff = backoff * 2
             if backoff > max_backoff:
